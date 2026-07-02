@@ -1,0 +1,24 @@
+{
+    "configurations": [
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:claudometer}",
+            "name": "Debug Claudometer",
+            "target": "Claudometer",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug Claudometer"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:claudometer}",
+            "name": "Release Claudometer",
+            "target": "Claudometer",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release Claudometer"
+        }
+    ]
+}
