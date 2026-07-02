@@ -1,4 +1,6 @@
 import Cocoa
+import ServiceManagement
+import UserNotifications
 
 // MARK: - Model
 
@@ -194,6 +196,17 @@ final class StatusBarController {
         }
     }
 
+    // Notification threshold in percent; 0 = off.
+    private let notifyOptionsPercent = [50, 70, 80, 90, 95]
+    private var notifyThresholdPercent: Int {
+        get { UserDefaults.standard.integer(forKey: "notifyThresholdPercent") }
+        set { UserDefaults.standard.set(newValue, forKey: "notifyThresholdPercent") }
+    }
+    // Limits (by label) already notified for the current window. An entry is
+    // re-armed when its percent falls back below the threshold — which is what
+    // happens when the session/week resets.
+    private var notifiedLabels: Set<String> = []
+
     // MARK: - Appearance knobs (tweak these two to restyle the tray icon)
     //
     // Displayed icon height, in points. The menu bar gives ~22pt of usable
@@ -234,6 +247,17 @@ final class StatusBarController {
         statusItem.menu = NSMenu()
         refresh()
         scheduleTimer()
+
+        // Refresh on wake from sleep, so the numbers aren't stale for up to a
+        // full interval after opening the lid. Small delay to let the network
+        // and login state settle before spawning the CLI.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                self?.refresh()
+            }
+        }
     }
 
     // Bakes `color` into the icon's alpha mask so it can be embedded inline in
@@ -265,6 +289,7 @@ final class StatusBarController {
             lastEntries = StatusBarController.testEntries
             lastError = nil
             lastUpdated = Date()
+            checkNotifyThreshold()
             render()
             return
         }
@@ -275,10 +300,52 @@ final class StatusBarController {
             case .success(let entries):
                 self.lastEntries = entries
                 self.lastError = nil
+                self.checkNotifyThreshold()
             case .failure(let error):
                 self.lastError = error
             }
             self.render()
+        }
+    }
+
+    // MARK: - Threshold notifications
+
+    private func checkNotifyThreshold() {
+        let threshold = notifyThresholdPercent
+        guard threshold > 0 else { return }
+        for entry in lastEntries {
+            if entry.percent >= threshold {
+                if !notifiedLabels.contains(entry.label) {
+                    notifiedLabels.insert(entry.label)
+                    postNotification(for: entry, threshold: threshold)
+                }
+            } else {
+                // Dropped back below the threshold — the window reset; re-arm.
+                notifiedLabels.remove(entry.label)
+            }
+        }
+    }
+
+    private func postNotification(for entry: UsageEntry, threshold: Int) {
+        // UNUserNotificationCenter requires a real bundle; skip when running the
+        // bare binary via `swift run`.
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Claude usage at \(entry.percent)%"
+        content.body =
+            entry.resets.isEmpty
+            ? "\(entry.label) passed \(threshold)%."
+            : "\(entry.label) passed \(threshold)%. Resets \(entry.resets)."
+        content.sound = .default
+        let request = UNNotificationRequest(
+            identifier: "claudometer-\(entry.label)", content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request)
+    }
+
+    private func requestNotificationPermission() {
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) {
+            _, _ in
         }
     }
 
@@ -473,6 +540,33 @@ final class StatusBarController {
         menu.setSubmenu(intervalMenu, for: intervalItem)
         menu.addItem(intervalItem)
 
+        let notifyMenu = NSMenu()
+        let offItem = NSMenuItem(title: "Off", action: #selector(setNotifyThreshold(_:)), keyEquivalent: "")
+        offItem.target = self
+        offItem.representedObject = 0
+        offItem.state = (notifyThresholdPercent == 0) ? .on : .off
+        notifyMenu.addItem(offItem)
+        notifyMenu.addItem(.separator())
+        for percent in notifyOptionsPercent {
+            let item = NSMenuItem(
+                title: "At \(percent)%", action: #selector(setNotifyThreshold(_:)),
+                keyEquivalent: "")
+            item.target = self
+            item.representedObject = percent
+            item.state = (percent == notifyThresholdPercent) ? .on : .off
+            notifyMenu.addItem(item)
+        }
+        let notifyItem = NSMenuItem(title: "Notify Me", action: nil, keyEquivalent: "")
+        menu.setSubmenu(notifyMenu, for: notifyItem)
+        menu.addItem(notifyItem)
+
+        let loginItem = NSMenuItem(
+            title: "Launch at Login", action: #selector(toggleLaunchAtLogin),
+            keyEquivalent: "")
+        loginItem.target = self
+        loginItem.state = (SMAppService.mainApp.status == .enabled) ? .on : .off
+        menu.addItem(loginItem)
+
         menu.addItem(.separator())
         let quitItem = NSMenuItem(
             title: "Quit Claudometer", action: #selector(NSApplication.terminate(_:)),
@@ -486,6 +580,36 @@ final class StatusBarController {
         guard let minutes = sender.representedObject as? Double else { return }
         intervalMinutes = minutes
         scheduleTimer()
+        renderMenu()
+    }
+
+    @objc private func setNotifyThreshold(_ sender: NSMenuItem) {
+        guard let percent = sender.representedObject as? Int else { return }
+        notifyThresholdPercent = percent
+        // Changing the threshold changes what "already notified" means; start clean.
+        notifiedLabels = []
+        if percent > 0 {
+            requestNotificationPermission()
+            // Fire immediately if a limit is already past the new threshold.
+            checkNotifyThreshold()
+        }
+        renderMenu()
+    }
+
+    @objc private func toggleLaunchAtLogin() {
+        let service = SMAppService.mainApp
+        do {
+            if service.status == .enabled {
+                try service.unregister()
+            } else {
+                try service.register()
+            }
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Couldn't change Launch at Login"
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
         renderMenu()
     }
 }

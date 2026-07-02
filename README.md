@@ -10,6 +10,9 @@ It works by running the Claude Code CLI in the background (`claude --safe-mode`,
 
 - **Live usage in the menu bar** — the session (`s`) and all-models weekly (`w`) percentages, separated by a Claude-orange icon. Model-specific weekly limits (Opus, Fable, ...) are kept out of the bar to avoid clutter.
 - **Click for detail** — every limit including model-specific ones, reset times, a *Refresh Now* action, and a configurable refresh interval (30s – 30min).
+- **Threshold notifications (optional)** — pick *Notify Me → At 80%* (or 50–95%) to get a macOS notification when a limit crosses that line; fires once per session/week window and re-arms after the reset.
+- **Launch at Login (optional)** — one checkbox in the menu, registered via `SMAppService`.
+- **Fresh after sleep** — refreshes as soon as the Mac wakes instead of waiting out the timer.
 - **Private by design** — runs `claude` in `--safe-mode` inside an empty sandbox directory, so it never loads your projects, MCP servers, or plugins, and never requests extra macOS permissions.
 - **Lightweight** — a single Swift executable, no dependencies, no background daemons beyond a timer.
 
