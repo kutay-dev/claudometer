@@ -537,6 +537,15 @@ final class StatusBarController {
             intervalMenu.addItem(item)
         }
         let intervalItem = NSMenuItem(title: "Check Every", action: nil, keyEquivalent: "")
+        // Show the current interval next to the label, dimmed like a subtitle.
+        let current =
+            intervalMinutes < 1
+            ? "\(Int(intervalMinutes * 60)) sec" : "\(Int(intervalMinutes)) min"
+        let intervalTitle = NSMutableAttributedString(string: "Check Every  ")
+        intervalTitle.append(
+            NSAttributedString(
+                string: current, attributes: [.foregroundColor: NSColor.secondaryLabelColor]))
+        intervalItem.attributedTitle = intervalTitle
         menu.setSubmenu(intervalMenu, for: intervalItem)
         menu.addItem(intervalItem)
 
